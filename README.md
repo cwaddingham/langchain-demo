@@ -48,7 +48,9 @@ export LANGCHAIN_API_KEY="your-langsmith-api-key"
 export LANGCHAIN_PROJECT="langgraph-demo"  # Optional: project name (not UUID) - will be created if it doesn't exist
 ```
 
-**Note**: The demo uses mock embeddings by default, so `OPENAI_API_KEY` is not required for basic functionality. However, the `answer_node` still uses the LLM when no tool is called, so you may need the API key for full functionality.
+**Note**: The demo uses mock embeddings by default (with `-m` flag), so `OPENAI_API_KEY` is not required. When mock mode is enabled, `answer_node` returns lorem ipsum text instead of calling the LLM, avoiding API calls entirely. Without `-m`, the demo will use real API calls and require `OPENAI_API_KEY`.
+
+**Note**: If you’re already using LangSmith elsewhere, this demo will use your existing project unless you override `LANGCHAIN_PROJECT`.
 
 ### 3. Verify Setup
 
@@ -62,9 +64,16 @@ python -c "from demo_graph.graph import create_graph; print('Setup successful!')
 
 ```bash
 # Normal execution
+python run_demo.py [-m] [-e] [-v|-vv|-vvv] "your question here"
+
+# Mock mode on, normal run
 python run_demo.py -m "What time is it?"
-python run_demo.py -m "What is Sacramento?"
-python run_demo.py -m "Tell me about Python"
+
+# Mock + error simulation
+python run_demo.py -m -e "What time is it?"
+
+# No mock, real API call
+python run_demo.py "Tell me about Python"
 ```
 
 **Note**: Use the `-m` flag to enable mock mode (avoids API quota issues). Embeddings are generated deterministically without making API calls.

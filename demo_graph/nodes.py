@@ -432,14 +432,29 @@ def answer_node(state: AgentState) -> AgentState:
         answer = f"Based on the information: {tool_result}"
         logger.v3(f"Answer from tool_result: {answer}")
     else:
-        logger.v2("No tool_result, using LLM to generate answer")
-        # Use LLM to generate answer if no tool was used
-        logger.v3("Initializing ChatOpenAI model")
-        llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-        logger.v3("Invoking LLM with messages")
-        response = llm.invoke(messages)
-        answer = response.content
-        logger.v3(f"LLM generated answer: {answer}")
+        # Check if we're in mock mode
+        global _USE_MOCK_EMBEDDINGS
+        if _USE_MOCK_EMBEDDINGS:
+            logger.v2("No tool_result and mock mode enabled, returning lorem ipsum")
+            # Return lorem ipsum text when in mock mode to avoid LLM API calls
+            answer = (
+                "Lorem ipsum dolor sit amet, consectetur adipiscing elit. "
+                "Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. "
+                "Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris. "
+                "\n\n"
+                "[Note: This is mock text because mock mode is enabled and no tool was called. "
+                "In production, this would use an LLM to generate a response.]"
+            )
+            logger.v3("Returning lorem ipsum answer")
+        else:
+            logger.v2("No tool_result, using LLM to generate answer")
+            # Use LLM to generate answer if no tool was used
+            logger.v3("Initializing ChatOpenAI model")
+            llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+            logger.v3("Invoking LLM with messages")
+            response = llm.invoke(messages)
+            answer = response.content
+            logger.v3(f"LLM generated answer: {answer}")
     
     # Add the final answer as an AI message
     logger.v2("Creating final AIMessage")
