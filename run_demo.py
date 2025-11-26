@@ -2,9 +2,17 @@
 """CLI entrypoint for running the LangGraph demo agent.
 
 Usage:
+    # Run with a question
     python run_demo.py "What time is it?"
     python run_demo.py "What is Sacramento?"
     python run_demo.py -e "What time is it?"  # Simulate error
+    
+    # Run with multiple words (all collapsed into question)
+    python run_demo.py What time is it in Sacramento?
+    
+    # Run in interactive mode (no question provided)
+    python run_demo.py
+    python run_demo.py -m  # Interactive mode with mock enabled
 """
 
 import argparse
@@ -25,7 +33,8 @@ def main():
     )
     parser.add_argument(
         "question",
-        help="The question to ask the agent"
+        nargs="?",
+        help="The question to ask the agent (optional, will prompt if not provided)"
     )
     parser.add_argument(
         "-e", "--error",
@@ -44,7 +53,15 @@ def main():
         help="Increase verbosity (-v for V1, -vv for V1+V2, -vvv for V1+V2+V3)"
     )
     
-    args = parser.parse_args()
+    # Parse known args first to handle remaining arguments
+    args, remaining = parser.parse_known_args()
+    
+    # Collapse remaining arguments into the question if question was provided
+    if args.question and remaining:
+        args.question = args.question + " " + " ".join(remaining)
+    elif remaining:
+        # If no question but remaining args, use them as the question
+        args.question = " ".join(remaining)
     
     # Setup logging based on verbosity
     setup_logging(verbosity=args.verbose)
@@ -76,60 +93,87 @@ def main():
         print("Error: OPENAI_API_KEY environment variable not set (use -m for mock mode)", file=sys.stderr)
         sys.exit(1)
     
-    user_question = args.question
-    
     # Create the graph
     graph = create_graph()
     
-    # Initialize state with user message
-    initial_state: AgentState = {
-        "messages": [HumanMessage(content=user_question)],
-        "tool_result": None
-    }
-    
-    # Run the graph
-    print(f"Question: {user_question}\n", file=sys.stderr)
-    if args.error:
-        print("Running graph with error simulation...", file=sys.stderr)
-    else:
-        print("Running graph...", file=sys.stderr)
-    
-    try:
-        final_state = graph.invoke(initial_state)
+    def run_question(user_question: str):
+        """Run a single question through the graph."""
+        # Initialize state with user message
+        initial_state: AgentState = {
+            "messages": [HumanMessage(content=user_question)],
+            "tool_result": None
+        }
         
-        # Extract and print the final answer (last AI message)
-        messages = final_state["messages"]
-        # Find the last AIMessage (the final answer)
-        for msg in reversed(messages):
-            if isinstance(msg, AIMessage) and msg.content:
-                print(msg.content)
-                break
-        else:
-            # Fallback: print any message with content if no AIMessage found
-            print("No answer generated", file=sys.stderr)
-            for msg in messages:
-                if hasattr(msg, "content") and msg.content:
-                    print(f"Debug - found message: {type(msg).__name__}: {msg.content}", file=sys.stderr)
-        
-        # Show LangSmith trace info if enabled
-        if tracing_enabled and langsmith_api_key:
-            print("", file=sys.stderr)
-            print("✓ Execution completed. Check LangSmith for the trace:", file=sys.stderr)
-            if langsmith_project:
-                print(f"  https://smith.langchain.com/o/{os.getenv('LANGCHAIN_ENDPOINT', 'default')}/projects/p/{langsmith_project}", file=sys.stderr)
-            else:
-                print(f"  https://smith.langchain.com", file=sys.stderr)
-    except Exception as e:
+        # Run the graph
+        print(f"Question: {user_question}\n", file=sys.stderr)
         if args.error:
-            print(f"\n✗ Error occurred (as expected with -e flag): {e}", file=sys.stderr)
-            print("\nThis demonstrates how errors appear in LangSmith!", file=sys.stderr)
+            print("Running graph with error simulation...", file=sys.stderr)
+        else:
+            print("Running graph...", file=sys.stderr)
+        
+        try:
+            final_state = graph.invoke(initial_state)
+            
+            # Extract and print the final answer (last AI message)
+            messages = final_state["messages"]
+            # Find the last AIMessage (the final answer)
+            for msg in reversed(messages):
+                if isinstance(msg, AIMessage) and msg.content:
+                    print(msg.content)
+                    break
+            else:
+                # Fallback: print any message with content if no AIMessage found
+                print("No answer generated", file=sys.stderr)
+                for msg in messages:
+                    if hasattr(msg, "content") and msg.content:
+                        print(f"Debug - found message: {type(msg).__name__}: {msg.content}", file=sys.stderr)
+            
+            # Show LangSmith trace info if enabled
             if tracing_enabled and langsmith_api_key:
-                print("\nCheck LangSmith to see the error trace:", file=sys.stderr)
+                print("", file=sys.stderr)
+                print("✓ Execution completed. Check LangSmith for the trace:", file=sys.stderr)
                 if langsmith_project:
                     print(f"  https://smith.langchain.com/o/{os.getenv('LANGCHAIN_ENDPOINT', 'default')}/projects/p/{langsmith_project}", file=sys.stderr)
                 else:
                     print(f"  https://smith.langchain.com", file=sys.stderr)
-        raise
+        except Exception as e:
+            if args.error:
+                print(f"\n✗ Error occurred (as expected with -e flag): {e}", file=sys.stderr)
+                print("\nThis demonstrates how errors appear in LangSmith!", file=sys.stderr)
+                if tracing_enabled and langsmith_api_key:
+                    print("\nCheck LangSmith to see the error trace:", file=sys.stderr)
+                    if langsmith_project:
+                        print(f"  https://smith.langchain.com/o/{os.getenv('LANGCHAIN_ENDPOINT', 'default')}/projects/p/{langsmith_project}", file=sys.stderr)
+                    else:
+                        print(f"  https://smith.langchain.com", file=sys.stderr)
+            raise
+    
+    # If question provided, run it once
+    if args.question:
+        run_question(args.question)
+    else:
+        # Enter interactive loop
+        print("Entering interactive mode. Type your questions (or 'quit'/'exit' to stop):\n", file=sys.stderr)
+        try:
+            while True:
+                try:
+                    user_question = input("> ").strip()
+                    if not user_question:
+                        continue
+                    if user_question.lower() in ("quit", "exit", "q"):
+                        print("Goodbye!", file=sys.stderr)
+                        break
+                    print("", file=sys.stderr)  # Add blank line
+                    run_question(user_question)
+                    print("", file=sys.stderr)  # Add blank line between questions
+                except KeyboardInterrupt:
+                    print("\n\nGoodbye!", file=sys.stderr)
+                    break
+                except EOFError:
+                    print("\nGoodbye!", file=sys.stderr)
+                    break
+        except KeyboardInterrupt:
+            print("\nGoodbye!", file=sys.stderr)
 
 
 if __name__ == "__main__":
